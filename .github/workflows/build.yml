@@ -1,0 +1,170 @@
+name: Gerar APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Ajustar PDF e WhatsApp
+        run: |
+          mkdir www && cp index.html www/
+          python3 - <<'PY'
+          p = "www/index.html"
+          s = open(p, encoding="utf-8").read()
+          if "const NATIVO" in s:
+              print("ja ajustado")
+          else:
+              H = r'''/* ---- APK (Capacitor): salvar e compartilhar arquivos de verdade ---- */
+          const NATIVO = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+          function plug(n){ const C = window.Capacitor; return (C.Plugins && C.Plugins[n]) || (C.registerPlugin ? C.registerPlugin(n) : null); }
+          function abrirZap(u){ if (NATIVO) window.location.href = u; else window.open(u, '_blank'); }
+          async function enviarB64(nome, b64, texto){
+            try {
+              const r = await plug('Filesystem').writeFile({path: nome, data: b64, directory: 'CACHE'});
+              await plug('Share').share({title: nome, text: texto || '', url: r.uri, dialogTitle: 'Enviar arquivo'});
+              return true;
+            } catch (e) {
+              const m = String((e && (e.message || e)) || '').toLowerCase();
+              if (m.includes('cancel')) return true;
+              toast('Não consegui abrir o compartilhar: ' + ((e && e.message) || e));
+              return false;
+            }
+          }
+          async function salvarB64(nome, b64){
+            const FS = plug('Filesystem');
+            try { await FS.requestPermissions(); } catch (e) {}
+            const tent = [['EXTERNAL_STORAGE', 'Download/OrcamentoEletrico/', 'Download/OrcamentoEletrico'], ['DOCUMENTS', 'OrcamentoEletrico/', 'Documentos/OrcamentoEletrico']];
+            let erro = '';
+            for (const [dir, pre, rotulo] of tent) {
+              try {
+                await FS.writeFile({path: pre + nome, data: b64, directory: dir, recursive: true});
+                toast('PDF salvo em ' + rotulo);
+                return true;
+              } catch (e) { erro = (e && e.message) || String(e); }
+            }
+            toast('Não deu para salvar (' + erro + '). Escolha onde guardar na próxima tela.');
+            await new Promise(r => setTimeout(r, 2500));
+            await enviarB64(nome, b64);
+            return false;
+          }
+          function pdfBase64(){ return pdfAtual.dataUri.split(',')[1]; }
+          const enviarNativo = t => enviarB64(pdfAtual.nome, pdfBase64(), t);
+          const baixarNativo = () => salvarB64(pdfAtual.nome, pdfBase64());
+          '''
+              def rep(a, b):
+                  global s
+                  if s.count(a) != 1:
+                      print("AVISO: trecho nao encontrado:", a[:40])
+                      return
+                  s = s.replace(a, b)
+              rep("let pdfAtual = null; // {blob, url, nome, file}\n", "let pdfAtual = null; // {blob, url, nome, file}\n" + H)
+              rep("function baixarDireto(){\n", "function baixarDireto(){\n  if (NATIVO) { baixarNativo(); return; }\n")
+              rep("async function baixarPDF(){\n  if (!pdfAtual) return;\n", "async function baixarPDF(){\n  if (!pdfAtual) return;\n  if (NATIVO) { await baixarNativo(); return; }\n")
+              rep("async function compartilharPDF(){\n  if (!pdfAtual) return false;\n", "async function compartilharPDF(){\n  if (!pdfAtual) return false;\n  if (NATIVO) return await enviarNativo('Orçamento Elétrico');\n")
+              rep("function imprimirPDF(){\n  if (!pdfAtual) return;\n", "function imprimirPDF(){\n  if (!pdfAtual) return;\n  if (NATIVO) { toast('Na lista que abrir, escolha Imprimir'); enviarNativo('Orçamento Elétrico'); return; }\n")
+              rep("  // Sem compartilhamento de arquivo: baixa o PDF e abre a conversa do WhatsApp (anexar o PDF lá)\n", r"  if(NATIVO){enviarNativo(msg).then(ok=>{if(!ok){let tel=(pdfAtual.dados.telefone||'').replace(/\D/g,'');if(tel&&tel.length<=11)tel='55'+tel;abrirZap('https://wa.me/'+tel+'?text='+encodeURIComponent(msg));}});return;}" + "\n  // Sem compartilhamento de arquivo: baixa o PDF e abre a conversa do WhatsApp (anexar o PDF lá)\n")
+              open(p, "w", encoding="utf-8").write(s)
+              print("ajustado")
+          PY
+      - name: Criar app
+        run: |
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
+          npx cap init "Orçamento Elétrico" com.nrsystems.orcamento --web-dir www
+          npx cap add android
+          npx cap sync android
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/></manifest>#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<application android:requestLegacyExternalStorage="true"#' android/app/src/main/AndroidManifest.xml
+      - name: Criar ícone
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFilter
+          import math,shutil,os
+          S=1024;K=0.72
+          def T(p): return ((p[0]-623)*K+512,(p[1]-557)*K+512)
+          def bez(p0,c,p1,n=24):
+              return [((1-t)**2*p0[0]+2*t*(1-t)*c[0]+t*t*p1[0],(1-t)**2*p0[1]+2*t*(1-t)*c[1]+t*t*p1[1]) for t in [i/n for i in range(n+1)]]
+          def mir(p): return (1246-p[0],p[1])
+          def shield(top,rt,start,ctrl,bot):
+              r=[top,rt]+bez(start,ctrl,bot)
+              l=[mir(p) for p in reversed(r[1:-1])]
+              return [T(p) for p in r+l]
+          def new(): return Image.new("L",(S,S),0)
+          MS=new();d=ImageDraw.Draw(MS)
+          d.polygon(shield((623,128),(1058,280),(1055,300),(1055,760),(623,1065)),fill=255)
+          d.polygon(shield((623,208),(985,332),(985,345),(980,690),(623,945)),fill=0)
+          MR=new();d=ImageDraw.Draw(MR)
+          C=(623,575);a=math.radians(-17)
+          def arc(t0,t1):
+              n=400
+              for i in range(n+1):
+                  u=i/n;t=math.radians(t0+(t1-t0)*u)
+                  x=620*math.cos(t);y=185*math.sin(t)
+                  px=C[0]+x*math.cos(a)-y*math.sin(a);py=C[1]+x*math.sin(a)+y*math.cos(a)
+                  w=2+40*math.sin(math.pi*u)**0.6
+                  X,Y=T((px,py));r=w/2*K
+                  d.ellipse([X-r,Y-r,X+r,Y+r],fill=255)
+          arc(115,235);arc(-35,98)
+          MB=new();d=ImageDraw.Draw(MB)
+          d.polygon([T(p) for p in [(838,52),(330,615),(610,563),(358,1022),(918,415),(648,458)]],fill=255)
+          MS.paste(0,mask=MR.filter(ImageFilter.MaxFilter(25)))
+          MS.paste(255,mask=MR)
+          MS.paste(0,mask=MB.filter(ImageFilter.MaxFilter(31)))
+          def grad(c1,c2):
+              g=Image.new("RGBA",(S,S))
+              gd=ImageDraw.Draw(g)
+              for y in range(S):
+                  t=y/S
+                  gd.line([(0,y),(S,y)],fill=tuple(int(c1[i]+(c2[i]-c1[i])*t) for i in range(3))+(255,))
+              return g
+          im=Image.new("RGBA",(S,S),(0,0,0,255))
+          im.paste(grad((255,215,50),(215,120,5)),mask=MS)
+          im.paste(grad((255,240,80),(255,165,0)),mask=MB)
+          def mask(circle):
+              m=Image.new("L",(S,S),0);md=ImageDraw.Draw(m)
+              if circle: md.ellipse([0,0,S-1,S-1],fill=255)
+              else: md.rounded_rectangle([0,0,S-1,S-1],radius=int(S*0.22),fill=255)
+              x=im.copy();x.putalpha(m);return x
+          r="android/app/src/main/res/"
+          shutil.rmtree(r+"mipmap-anydpi-v26",ignore_errors=True)
+          for n2,s in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
+              p=r+"mipmap-"+n2+"/"
+              os.makedirs(p,exist_ok=True)
+              mask(False).resize((s,s),Image.LANCZOS).save(p+"ic_launcher.png")
+              mask(True).resize((s,s),Image.LANCZOS).save(p+"ic_launcher_round.png")
+          PY
+      - name: Gerar APK
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'EOF2'
+          allprojects {
+            buildscript { repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } } }
+            repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+          }
+          EOF2
+          cd android
+          chmod +x gradlew
+          ok=0
+          for i in 1 2 3 4; do
+            if ./gradlew assembleDebug --no-daemon; then ok=1; break; fi
+            sleep 60
+          done
+          [ $ok = 1 ]
+      - name: Publicar APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Orcamento-Eletrico.apk
+          gh release create "apk-${{ github.run_number }}" Orcamento-Eletrico.apk --title "APK ${{ github.run_number }}" --notes "App pronto para instalar"
