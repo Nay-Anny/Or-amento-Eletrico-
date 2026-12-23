@@ -19,6 +19,7 @@ jobs:
       - name: Ajustar PDF e WhatsApp
         run: |
           mkdir www && cp index.html www/
+          python3 icones.py
           python3 - <<'PY'
           p = "www/index.html"
           s = open(p, encoding="utf-8").read()
