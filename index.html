@@ -1507,6 +1507,7 @@ setInterval(()=>{ $('rO').textContent=(JSON.parse(store.get('ef_ag')||'[]')).len
 <h2 style="margin-top:14px">Atendimento ao cliente</h2><div class="grid2"><div><label class="lbl">Dia</label><input class="field" id="aDia" type="date"></div><div><label class="lbl">Horário</label><input class="field" id="aHora" inputmode="numeric" maxlength="5" placeholder="Ex.: 14:30"></div></div>
 <h2 style="margin-top:14px">Meu lembrete (toca no celular)</h2><div class="grid2"><div><label class="lbl">Dia</label><input class="field" id="aLDia" type="date"></div><div><label class="lbl">Horário</label><input class="field" id="aLHora" inputmode="numeric" maxlength="5" placeholder="Ex.: 13:00"></div></div>
 <select id="aAv" style="display:none"><option>Na hora</option></select><input id="aMeu" type="hidden">
+<label class="lbl">Som do aviso</label><select class="field" id="aSom"><option value="normal">Notificação normal</option><option value="forte">Alarme forte</option><option value="chamada">Toque de chamada</option></select>
 <label class="lbl">Caderninho</label><textarea class="field" id="aNota" placeholder="Anotações deste agendamento"></textarea>
 <button class="btn primary full" type="button" id="aOk">Salvar na agenda</button></div>
 <div id="aLista"></div></div></div>
@@ -1533,10 +1534,10 @@ const num=t=>parseFloat(String(t).replace(/[^\d,.]/g,'').replace(/\.(?=\d{3})/g,
 const nav=document.querySelector('.nav');
 const ler=k=>{try{return JSON.parse(store.get(k))||[];}catch(e){return [];}};
 ag.push(...ler('ef_ag'));fin.push(...ler('ef_fin'));
-function fechar(){['tAg','tFin'].forEach(i=>$(i).style.display='none');}
+function fechar(){['tAg','tFin'].forEach(i=>$(i).style.display='none');nav.querySelectorAll('[data-tela]').forEach(x=>x.classList.remove('active'));}
 [['tAg','📋','Agenda'],['tFin','✨','Financeiro']].forEach(([id,e,n])=>{
   const b=document.createElement('button');b.type='button';b.append(e,n);
-  b.onclick=()=>{fechar();$(id).style.display='block';};nav.appendChild(b);
+  b.dataset.tela=id;b.onclick=()=>{fechar();$(id).style.display='block';nav.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));};nav.appendChild(b);
 });
 ['navNovo','navLista','navPastas'].forEach(i=>$(i).addEventListener('click',fechar));
 function lista(box,arr,texto){
@@ -1557,7 +1558,7 @@ let emEdicao=null;
 function editar(x){
   emEdicao=x;const padrao=[...$('aTipo').options].some(o=>o.value===x.t);
   $('aTipo').value=padrao?x.t:'outro';$('aMan').value=padrao?'':x.t;$('aMan').style.display=padrao?'none':'block';
-  $('aCli').value=x.c;$('aZap').value=x.z;$('aLem').value=x.l;$('aSer').value=x.s;$('aEnd').value=x.e;$('aNota').value=x.n;
+  $('aCli').value=x.c;$('aZap').value=x.z;$('aLem').value=x.l;$('aSer').value=x.s;$('aEnd').value=x.e;$('aNota').value=x.n;$('aSom').value=x.som||'normal';
   $('aDia').value=x.q.slice(0,10);$('aHora').value=x.q.slice(11);$('aLDia').value=x.lq.slice(0,10);$('aLHora').value=x.lq.slice(11);$('aOk').textContent='Salvar alterações';$('tAg').scrollTop=0;
 }
 function agenda(){ag.sort((a,b)=>a.r-b.r);lista('aLista',ag,x=>x.t+': '+x.c+(x.s?' · '+x.s:'')+(x.q?'\nAtendimento: '+new Date(x.q).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'')+'\nMeu lembrete: '+new Date(x.r).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})+(x.e?'\n'+x.e:'')+(x.l?'\nLembrete: '+x.l:'')+(x.n?'\nCaderninho: '+x.n:''));pastas();}
@@ -1588,7 +1589,7 @@ $('aOk').onclick=()=>{
   if(($('aDia').value||$('aHora').value)&&!($('aDia').value&&ok($('aHora').value)))return toast('Complete o dia e o horário do atendimento.');
   if(!$('aCli').value&&!$('aLem').value)return toast('Preencha o cliente ou o lembrete.');
   if(emEdicao){const i=ag.indexOf(emEdicao);if(i>=0)ag.splice(i,1);emEdicao=null;$('aOk').textContent='Salvar na agenda';}
-  ag.push({n:$('aNota').value,c:$('aCli').value,z:$('aZap').value,l:$('aLem').value,s:$('aSer').value,e:$('aEnd').value,q:$('aDia').value?junta($('aDia').value,$('aHora').value):'',
+  ag.push({som:$('aSom').value,n:$('aNota').value,c:$('aCli').value,z:$('aZap').value,l:$('aLem').value,s:$('aSer').value,e:$('aEnd').value,q:$('aDia').value?junta($('aDia').value,$('aHora').value):'',
     r:new Date(junta($('aLDia').value,$('aLHora').value)).getTime(),lq:junta($('aLDia').value,$('aLHora').value),t:$('aTipo').value==='outro'?($('aMan').value.trim()||'Outro'):$('aTipo').value,a:$('aAv').value==='meu'?new Date($('aMeu').value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):$('aAv').value});
   ['aLDia','aLHora','aNota','aMan','aCli','aZap','aLem','aSer','aEnd','aDia','aHora','aMeu'].forEach(i=>$(i).value='');agenda();toast('Agendado');};
 $('aAv').onchange=()=>{$('aMeu').style.display=$('aAv').value==='meu'?'block':'none';};
@@ -1632,16 +1633,18 @@ async function avisos(){
   const P=LN();if(!P)return;
   try{
     if((await P.requestPermissions()).display!=='granted')return toast('Ative as notificações do app nas configurações do celular.');
+    for(const [id,nome] of [['normal','Lembrete normal'],['forte','Alarme forte'],['chamada','Toque de chamada']])
+      await P.createChannel(Object.assign({id,name:nome,importance:5,visibility:1,vibration:true},id==='normal'?{}:{sound:id+'.wav'}));
     const p=await P.getPending();if(p.notifications.length)await P.cancel({notifications:p.notifications.map(n=>({id:n.id}))});
     await P.removeAllDeliveredNotifications();
     const L=[],agora=Date.now();
-    ag.filter(x=>!x.off).slice(0,30).forEach((x,i)=>{for(let k=0;k<12;k++){const t=x.r+k*3e5;if(t>agora)L.push({id:i*20+k+1,title:'Lembrete: '+x.t,body:[x.c,x.l,x.s].filter(Boolean).join(' · ')||'Toque para abrir',schedule:{at:new Date(t),allowWhileIdle:true}});}});
+    ag.filter(x=>!x.off).slice(0,30).forEach((x,i)=>{for(let k=0;k<12;k++){const t=x.r+k*3e5;if(t>agora)L.push({channelId:x.som||'normal',id:i*20+k+1,title:'Lembrete: '+x.t,body:[x.c,x.l,x.s].filter(Boolean).join(' · ')||'Toque para abrir',schedule:{at:new Date(t),allowWhileIdle:true}});}});
     if(L.length)await P.schedule({notifications:L});
   }catch(e){toast('Não consegui programar o aviso: '+(e.message||e));}
 }
 setInterval(()=>{
   store.set('ef_ag',JSON.stringify(ag));store.set('ef_fin',JSON.stringify(fin));
-  const m=JSON.stringify(ag.map(x=>[x.r,x.off,x.t,x.c,x.l,x.s]));if(m!==marca){marca=m;avisos();}
+  const m=JSON.stringify(ag.map(x=>[x.r,x.off,x.t,x.c,x.l,x.s,x.som]));if(m!==marca){marca=m;avisos();}
 },1000);
 })();
 </script>
