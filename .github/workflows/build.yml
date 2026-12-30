@@ -146,6 +146,26 @@ jobs:
               mask(False).resize((s,s),Image.LANCZOS).save(p+"ic_launcher.png")
               mask(True).resize((s,s),Image.LANCZOS).save(p+"ic_launcher_round.png")
           PY
+      - name: Criar sons do lembrete
+        run: |
+          python3 - <<'PY'
+          import os, wave, struct, math
+          d = "android/app/src/main/res/raw"
+          os.makedirs(d, exist_ok=True)
+          def som(nome, f1, f2, ligado, ciclo, seg=20, r=22050):
+              q = []
+              for i in range(r * seg):
+                  t = i / r
+                  f = f1 if int(t * 8) % 2 == 0 else f2
+                  v = math.sin(2 * math.pi * f * t) if (t % ciclo) < ligado else 0
+                  q.append(int(v * 30000))
+              w = wave.open(d + "/" + nome + ".wav", "wb")
+              w.setnchannels(1); w.setsampwidth(2); w.setframerate(r)
+              w.writeframes(struct.pack("<%dh" % len(q), *q))
+              w.close()
+          som("forte", 1800, 2400, 0.5, 0.8)
+          som("chamada", 880, 1100, 2.0, 3.0)
+          PY
       - name: Gerar APK
         run: |
           mkdir -p ~/.gradle
