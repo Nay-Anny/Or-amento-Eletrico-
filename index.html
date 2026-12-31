@@ -1429,6 +1429,7 @@ function criarChip(n){
 ['Instalação residencial', 'Instalação predial', 'Instalação comercial', 'Instalação industrial', 'Instalação de transformador', 'Padrão de entrada', 'Manutenção elétrica', 'Reforma elétrica', 'Quadro de distribuição', 'Aterramento e SPDA'].forEach(criarChip);
 let meus=[];try{meus=JSON.parse(store.get('ef_serv'))||[];}catch(e){}
 meus.forEach(criarChip);
+window.efServ={lista:meus,add:n=>{if(!meus.includes(n)){meus.push(n);criarChip(n);store.set('ef_serv',JSON.stringify(meus));}}};
 $('addServ').onclick=()=>{const n=$('novoServ').value.trim(); if(!n) return toast('Digite o nome do serviço.'); criarChip(n); meus.push(n); store.set('ef_serv',JSON.stringify(meus)); usarServico(n); $('novoServ').value='';};
 
 /* ---------- início ---------- */
@@ -1627,6 +1628,7 @@ $('fOk').onclick=()=>{const mat=num($('fMat').value),mao=num($('fMao').value);
   $('fM').value=+$('fDia').value.slice(5,7)-1;$('fA').value=$('fDia').value.slice(0,4);
   ['fCli','fMat','fMao'].forEach(i=>$(i).value='');$('fItens').innerHTML='';painel();toast('Lançado');};
 painel();agenda();
+window.efAg={ag,fin,render:()=>{agenda();painel();}};
 let marca='';
 const LN=()=>{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()?(C.Plugins.LocalNotifications||C.registerPlugin('LocalNotifications')):null;};
 async function avisos(){
@@ -1817,6 +1819,7 @@ function pasta(){
 }
 try{const g=JSON.parse(store.get('ef_rec'));if(g){g.salvos.forEach(r=>{r.data=new Date(r.data);salvos.push(r);});numero=g.numero;cpf=g.cpf;cid=g.cid;tipo=g.tipo;}}catch(e){}
 setInterval(()=>store.set('ef_rec',JSON.stringify({salvos,numero,cpf,cid,tipo})),1000);
+window.efRec={salvos,ler:()=>({numero,cpf,cid,tipo}),gravar:o=>{numero=o.numero||0;cpf=o.cpf||'';cid=o.cid||'';tipo=o.tipo||'CPF';},render:pasta};
 pasta();
 $('rNao').onclick=()=>$('recModal').classList.add('hidden');
 $('rOk').onclick=()=>{
@@ -1852,5 +1855,47 @@ $('rOk').onclick=()=>{
 </script>
 <style>#aNota{min-height:140px;line-height:28px;padding:0 12px 0 40px;color:#1a1300;border:0;background:linear-gradient(90deg,transparent 30px,#e06666 30px 31px,transparent 31px),repeating-linear-gradient(#fff8d6 0 27px,#d9cc8f 27px 28px);background-attachment:local}</style>
 <style>#olaD{text-transform:none}#olaD::first-letter{text-transform:uppercase}#olaT{font-size:18px}#nomeO{display:block;font-size:36px;font-weight:900;text-transform:uppercase;line-height:1.1;margin:4px 0;color:#000}#frase{font-size:15px}</style>
+<script>
+(function(){
+let pronto=false,ultimo='',ocupado=false,volta=0,avisou=false;
+const agora=()=>({ag:efAg.ag,fin:efAg.fin,salvos:efRec.salvos,rec:efRec.ler(),serv:efServ.lista});
+const texto=()=>JSON.stringify(agora());
+function aplicar(d){
+  const troca=(a,v)=>a.splice(0,a.length,...(v||[]));
+  troca(efAg.ag,d.ag);troca(efAg.fin,d.fin);
+  troca(efRec.salvos,(d.salvos||[]).map(r=>Object.assign({},r,{data:new Date(r.data)})));
+  efRec.gravar(d.rec||{});(d.serv||[]).forEach(efServ.add);efAg.render();efRec.render();
+}
+const junta=(a,b)=>[...new Map([...(a||[]),...(b||[])].map(x=>{const t=JSON.stringify(x);return [t,JSON.parse(t)];})).values()];
+async function sincronizar(){
+  if(ocupado||$('appView').classList.contains('hidden')){return;}
+  ocupado=true;
+  try{
+    const mudou=pronto&&texto()!==ultimo, pendente=store.get('ef_pend')==='1';
+    if(mudou)store.set('ef_pend','1');
+    if(!pronto||mudou||++volta>=10){
+      volta=0;
+      const srv=(await api('ef_orc_perfil_get'))||{}, x=srv.extras;
+      let enviar=mudou||(!pronto&&pendente)||!x;
+      if(!pronto&&x){
+        if(store.get('ef_sync')!=='1'){
+          const L=JSON.parse(texto());
+          aplicar({ag:junta(x.ag,L.ag),fin:junta(x.fin,L.fin),salvos:junta(x.salvos,L.salvos),rec:x.rec,serv:junta(x.serv,L.serv)});enviar=true;
+        }else if(!pendente)aplicar(x);
+      }else if(pronto&&!mudou&&x&&JSON.stringify(x)!==ultimo)aplicar(x);
+      const atual=texto();
+      if(enviar){
+        const extras=JSON.parse(atual);perfil.extras=extras;
+        await api('ef_orc_perfil_save',{p_dados:Object.assign({},Object.keys(srv).length?srv:perfil,{extras})});
+      }else perfil.extras=x;
+      ultimo=atual;pronto=true;store.set('ef_sync','1');store.del('ef_pend');
+    }
+    avisou=false;
+  }catch(e){if(!avisou){avisou=true;toast('Agenda e recibos ainda não foram para a nuvem: '+(e.message||e));}}
+  ocupado=false;
+}
+setInterval(sincronizar,3000);
+})();
+</script>
 </body>
 </html>
